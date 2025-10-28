@@ -1,179 +1,180 @@
-# Backend Structure Document
+# Backend Structure Document for codeguide-todo-calendar
 
-This document outlines the backend architecture, hosting, and infrastructure for the **codeguide-starter** project. It uses plain language so anyone can understand how the backend is set up and how it supports the application.
+This document provides a clear overview of the backend architecture, database design, APIs, hosting, infrastructure, security, monitoring, and maintenance strategies for the `codeguide-todo-calendar` project. It is written in everyday language, so anyone can understand how the backend works and how it supports the interactive todo list and calendar application.
 
 ## 1. Backend Architecture
 
-- **Framework and Design Pattern**
-  - We use **Next.js API Routes** to handle all server-side logic. These routes live alongside the frontend code in the same repository, making development and deployment simpler.
-  - The backend follows a **layered pattern**:
-    1. **API Layer**: Receives requests (login, registration, data fetch).  
-    2. **Service Layer**: Contains the core business logic (user validation, password hashing).  
-    3. **Data Access Layer**: Talks to the database via a simple ORM (e.g., Prisma or TypeORM).
+**Overall Design**
+- We use **Next.js** as a unified framework for handling both server-side logic (API routes or Server Actions) and page rendering. This means the frontend and backend live in one codebase, simplifying development and deployment.
+- The backend follows a **modular, component-based pattern**: each feature (authentication, todos, calendar) has its own folder or file, making it easy to find and update.
+- We use **Server Components** (for data fetching and static rendering) alongside **Client Components** (for interactive UI elements), leveraging Next.js App Router.
 
-- **Scalability**
-  - Stateless API routes can scale horizontally—new instances can spin up on demand.  
-  - We can add caching or a message queue (e.g., Redis or RabbitMQ) without changing the core code.
+**Frameworks & Patterns**
+- **Next.js App Router**: Organizes pages under `/app`, with nested folders for routes like `/app/dashboard` and `/app/api/todos`.
+- **Server Actions** or **API Routes**: Choose one approach to implement CRUD operations for todos. Both fit naturally into Next.js.
+- **TypeScript**: Ensures type safety across the entire codebase, from database schemas to UI props.
+- **Drizzle ORM**: A type-safe ORM for defining schema and writing database queries with full autocompletion and compile-time checks.
 
-- **Maintainability**
-  - Code for each feature is grouped by route (authentication, dashboard).  
-  - A service layer separates complex logic from request handling.
-
-- **Performance**
-  - Lightweight Node.js handlers keep response times low.  
-  - Future use of database connection pooling and Redis for caching repeated queries.
+**Scalability & Performance**
+- The modular structure allows new features to be added without slowing down existing ones.
+- Server Components reduce JavaScript sent to clients, speeding up page loads.
+- Drizzle ORM’s connection pooling and efficient queries help maintain fast database interactions under load.
 
 ## 2. Database Management
 
-- **Database Choice**
-  - We recommend **PostgreSQL** for structured data and reliable transactions.  
-  - In-memory caching can be added later with **Redis** for session tokens or frequently read data.
+**Database Technology**
+- Relational database (SQL): **PostgreSQL** for reliable, ACID-compliant data storage.
+- ORM: **Drizzle ORM** for type-safe schema definitions and queries.
 
-- **Data Storage and Access**
-  - Use an ORM like **Prisma** or **TypeORM** to map JavaScript/TypeScript objects to database tables.
-  - Connection pooling ensures efficient use of database connections under load.
-  - Migrations track schema changes over time, keeping development, staging, and production in sync.
-
-- **Data Practices**
-  - Passwords are never stored in plain text—they are salted and hashed with **bcrypt** before saving.
-  - All outgoing data is typed and validated to prevent malformed records.
+**Data Structure & Access**
+- Data is organized in tables (`users`, `todos`) with clear relationships (each todo belongs to a user).
+- We access data through Drizzle’s query builder or generated helper functions, ensuring queries match our TypeScript types.
+- Common practices:
+  - **Migrations**: Use `drizzle-kit` to push schema changes and track database migrations.
+  - **Connection Pooling**: Configure Drizzle to reuse connections, improving performance and resource usage.
+  - **Indexing**: Add indexes on frequently queried columns like `user_id` and `due_date` for faster lookups.
 
 ## 3. Database Schema
 
-### Human-Readable Format
+Below is the SQL schema for PostgreSQL, presented in human-readable form.
 
-- **Users**
-  - **id**: Unique identifier  
-  - **email**: User’s email address (unique)  
-  - **password_hash**: Securely hashed password  
-  - **created_at**: Account creation timestamp
+**Table: users**
+- `id`: Unique identifier (primary key).
+- `email`: User’s email address (unique).
+- `hashed_password`: Securely stored password hash.
+- `created_at`: Timestamp of account creation.
+- `updated_at`: Timestamp of last update.
 
-- **Sessions**
-  - **id**: Unique session record  
-  - **user_id**: Links to a user  
-  - **token**: Random string for authentication  
-  - **expires_at**: When the token stops working  
-  - **created_at**: When the session was created
+**Table: todos**
+- `id`: Unique identifier for each todo (primary key).
+- `user_id`: Reference to the `users` table (foreign key).
+- `content`: Text of the todo item.
+- `is_completed`: Boolean flag for completion status (default false).
+- `due_date`: Optional timestamp for when the todo is due.
+- `created_at`: When the todo was created.
+- `updated_at`: When the todo was last updated.
 
-- **DashboardItems** *(optional for dynamic data)*
-  - **id**: Unique record  
-  - **title**: Item title  
-  - **content**: Item details  
-  - **created_at**: When the item was added
-
-### SQL Schema (PostgreSQL)
 ```sql
--- Users table
+-- Users table (managed by better-auth, shown for reference)
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
-  email VARCHAR(255) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+  email VARCHAR(255) NOT NULL UNIQUE,
+  hashed_password VARCHAR(255) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Sessions table
-CREATE TABLE sessions (
+-- Todos table
+CREATE TABLE todos (
   id SERIAL PRIMARY KEY,
-  user_id INT REFERENCES users(id) ON DELETE CASCADE,
-  token VARCHAR(255) UNIQUE NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  content TEXT NOT NULL,
+  is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+  due_date TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Dashboard items table
-CREATE TABLE dashboard_items (
-  id SERIAL PRIMARY KEY,
-  title TEXT NOT NULL,
-  content TEXT,
-  created_at TIMESTAMPTZ DEFAULT now()
-);
+-- Indexes for performance
+CREATE INDEX idx_todos_user_id ON todos(user_id);
+CREATE INDEX idx_todos_due_date ON todos(due_date);
 ```  
 
 ## 4. API Design and Endpoints
 
-- **Approach**: We follow a **RESTful** style, grouping related endpoints under `/api` directories.
+We use a **RESTful** approach with Next.js API routes (or Server Actions) to manage todos.
 
-- **Key Endpoints**
-  - `POST /api/auth/register`  
-    • Accepts `{ email, password }`  
-    • Creates a new user and issues a session token  
-  - `POST /api/auth/login`  
-    • Accepts `{ email, password }`  
-    • Verifies credentials and returns a session token  
-  - `POST /api/auth/logout`  
-    • Invalidates the session token on the server  
-  - `GET /api/dashboard/data`  
-    • Requires a valid session  
-    • Returns user-specific data or dashboard items  
+**Key Endpoints** (under `/app/api/todos` or similar)
+- `GET /api/todos`  
+  Purpose: Fetch all todos for the authenticated user.
+- `GET /api/todos/:id`  
+  Purpose: Fetch a single todo by its ID, verifying it belongs to the user.
+- `POST /api/todos`  
+  Purpose: Create a new todo with fields `content`, `due_date`.
+- `PUT /api/todos/:id`  
+  Purpose: Update an existing todo’s `content`, `is_completed`, or `due_date`.
+- `DELETE /api/todos/:id`  
+  Purpose: Delete a todo by ID.
 
-- **Communication**
-  - Frontend sends JSON requests; backend replies with JSON and appropriate HTTP status codes.  
-  - Protected routes check for a valid session token (in cookies or Authorization header).
+**Data Flow**
+1. Frontend sends HTTP request (with session cookie) to an API route.
+2. Middleware (better-auth) verifies the user session and extracts `user_id`.
+3. API handler uses Drizzle ORM to perform the database operation.
+4. Response (JSON) is returned to the frontend, which updates the UI.
 
 ## 5. Hosting Solutions
 
-- **Cloud Provider**:  
-  - **Vercel** (recommended) offers seamless Next.js deployments, auto-scaling, and built-in CDN.  
-  - Alternatively, **Netlify** or any Node.js-capable host will work.
+**Frontend & Backend**
+- Platform: **Vercel** (native support for Next.js) or **AWS Amplify**.
+- Benefits:
+  - Automatic deployments from GitHub or GitLab.
+  - Built-in CDN for fast global content delivery.
+  - Serverless functions for API routes, scaling on demand.
 
-- **Benefits**
-  - **Reliability**: Global servers and failover across regions.  
-  - **Scalability**: Auto-scale serverless functions based on traffic.  
-  - **Cost-Effectiveness**: Pay-per-use model means low cost for small projects.
+**Database**
+- Managed Service: **AWS RDS for PostgreSQL** or **Heroku Postgres**.
+- Benefits:
+  - Automated backups and snapshots.
+  - High availability with Multi-AZ deployments.
+  - Automatic minor version upgrades and security patches.
 
 ## 6. Infrastructure Components
 
-- **Load Balancer**
-  - Provided by the hosting platform—distributes API requests across function instances.
+**Load Balancing**
+- Handled by the hosting provider (e.g., Vercel’s serverless routing or AWS Application Load Balancer).
 
-- **CDN (Content Delivery Network)**
-  - Vercel’s global edge network caches static assets (CSS, JS, images) for faster page loads.
+**Caching**
+- **CDN**: Static assets and SSR pages are cached at edge locations (via Vercel or CloudFront).
+- **In-Memory Cache**: Optionally use Redis (e.g., AWS ElastiCache) for session data or frequent queries.
 
-- **Caching**
-  - **Redis** (optional) for session storage or caching dashboard queries to reduce database load.
+**Content Delivery Network (CDN)**
+- All static files, JS bundles, and images are served via a global CDN, reducing latency for users worldwide.
 
-- **Object Storage**
-  - For file uploads or backups, integrate with AWS S3 or similar services.
-
-- **Message Queue**
-  - In future, use **RabbitMQ** or **Kafka** for background tasks (e.g., email notifications).
+**Containerization**
+- **Docker** and **Docker Compose** define services for the Next.js app and PostgreSQL database.
+- Ensures consistent environments across development, testing, and (optionally) production.
 
 ## 7. Security Measures
 
-- **Authentication & Authorization**
-  - Passwords hashed with **bcrypt** and salted.  
-  - Session tokens stored in secure, HttpOnly cookies or Authorization headers.  
-  - Protected endpoints verify tokens before proceeding.
+**Authentication & Authorization**
+- **better-auth** library for secure user sign-up, login, session management.
+- HTTP-only, secure cookies store session tokens to prevent XSS attacks.
+- Protected API endpoints check the session and `user_id` to ensure users access only their data.
 
-- **Data Encryption**
-  - **HTTPS/TLS** encrypts data in transit.  
-  - Database connections use SSL to encrypt data between the app and the database.
+**Data Encryption**
+- **TLS/HTTPS** enforced in transit for all client-server and server-database connections.
+- Database encryption at rest (provided by managed DB service).
 
-- **Input Validation**
-  - Every incoming request is validated (e.g., valid email format, password length) to prevent SQL injection or other attacks.
+**Input Validation**
+- **Zod** schemas validate inputs on both client and server, preventing malformed or malicious data.
 
-- **Web Security Best Practices**
-  - Enable **CORS** policies to limit allowed origins.  
-  - Use **CSRF tokens** or same-site cookies to prevent cross-site requests.  
-  - Set secure headers with **Helmet** or a similar middleware.
+**Other Practices**
+- Rate limiting on API routes to prevent abuse.
+- Helmet or similar middleware to set secure HTTP headers (Content-Security-Policy, X-Frame-Options).
 
 ## 8. Monitoring and Maintenance
 
-- **Performance Monitoring**
-  - Integrate **Sentry** or **LogRocket** for real-time crash reporting and performance tracing.  
-  - Use Vercel’s built-in analytics to track request latencies and error rates.
+**Logging & Error Tracking**
+- **Sentry** for capturing runtime errors and performance issues in both frontend and backend.
+- Structured logs (JSON) streamed to a log management service (e.g., Datadog or Logflare).
 
-- **Logging**
-  - Structured logs (JSON) for all API requests and errors, shipped to a log management service like **Datadog** or **Logflare**.
+**Metrics & Alerts**
+- **Prometheus** for custom metrics (request rates, error rates, DB query times).
+- **Grafana** dashboards visualize uptime, latency, and resource usage.
+- Alerts (via Slack or email) trigger when error rates spike or resource limits are approached.
 
-- **Health Checks**
-  - Define a `/health` endpoint that returns a 200 status if the service is up and the database is reachable.
-
-- **Maintenance Strategies**
-  - Automated migrations run on deploy to keep the database schema up to date.  
-  - Scheduled dependency audits and security scans (e.g., `npm audit`).
-  - Regular backups of the database (daily or weekly depending on usage).
+**Automated Maintenance**
+- CI/CD pipeline (GitHub Actions) runs tests, linting, and schema migrations (`drizzle-kit`) on every pull request.
+- Automated backups of the database daily; test restores monthly to ensure reliability.
+- Dependabot or Renovate automates dependency updates, reducing security risks.
 
 ## 9. Conclusion and Overall Backend Summary
 
-The backend for **codeguide-starter** is built on Next.js API Routes and Node.js, paired with PostgreSQL for data and optional Redis for caching. It follows a clear layered architecture that keeps code easy to maintain and extend. With RESTful endpoints for authentication and data, secure practices like password hashing and HTTPS, and hosting on Vercel for scalability and global performance, this setup meets the project’s goals for a fast, secure, and developer-friendly foundation. Future enhancements—such as background job queues, advanced monitoring, or richer data models—can be added without disrupting the core structure.
+The `codeguide-todo-calendar` backend is built on a modern, scalable foundation:
+- **Next.js + TypeScript** unify frontend and backend in one codebase.
+- **Drizzle ORM + PostgreSQL** ensure type-safe, performant data management.
+- **better-auth** secures user accounts and data privacy.
+- **Docker**, **Vercel/AWS**, and **CDN** services guarantee reliable deployments and global performance.
+- Infrastructure components like load balancers, caching, and monitoring tools keep the system responsive and resilient.
+
+Together, these components deliver a secure, maintainable, and high-performance backend that meets the project’s goals: letting users manage private, interactive todo lists and calendar views with confidence and speed.
